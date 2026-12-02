@@ -1,0 +1,1676 @@
+openapi: 3.0.3
+info:
+  title: Furniture Store API
+  description: Full-stack furniture e-commerce API — auth, products, cart, orders, payments, admin.
+  version: 1.0.0
+
+servers:
+  - url: http://localhost:4000
+    description: Local development
+
+tags:
+  - name: Health
+  - name: Auth
+  - name: Products
+  - name: Categories
+  - name: Cart
+  - name: Addresses
+  - name: Coupons
+  - name: Orders
+  - name: Payments
+  - name: Admin
+  - name: Uploads
+  - name: Webhook
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  timestamp: { type: string, format: date-time }
+
+  /health/db:
+    get:
+      tags: [Health]
+      summary: Database health check
+      responses:
+        "200":
+          description: DB connected
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  db: { type: string, example: connected }
+        "503":
+          description: DB disconnected
+
+  /api/csrf:
+    get:
+      tags: [Auth]
+      summary: Get CSRF token
+      responses:
+        "200":
+          description: CSRF token
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  csrfToken: { type: string }
+
+  /api/auth/register:
+    post:
+      tags: [Auth]
+      summary: Register
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterRequest" }
+      responses:
+        "201":
+          description: Registered
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Logged in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /api/auth/google:
+    get:
+      tags: [Auth]
+      summary: Google OAuth (redirect)
+      description: Redirects to Google for OAuth; callback returns token via redirect.
+      responses:
+        "302":
+          description: Redirect to Google
+
+  /api/auth/google/callback:
+    get:
+      tags: [Auth]
+      summary: Google OAuth callback
+      responses:
+        "302":
+          description: Redirect to frontend with token
+
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current user
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Unauthorized
+    patch:
+      tags: [Auth]
+      summary: Update profile
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProfileRequest" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Unauthorized
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh access token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: New tokens
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthResponse" }
+        "401":
+          description: Invalid refresh token
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout (invalidate refresh token)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken: { type: string }
+      responses:
+        "200":
+          description: Logged out
+
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Forgot password
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        "200":
+          description: Reset email sent (or generic message)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+        "400":
+          description: Validation error
+
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password with token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 8 }
+      responses:
+        "200":
+          description: Password reset
+        "400":
+          description: Invalid or expired token
+
+  /api/products:
+    get:
+      tags: [Products]
+      summary: List products
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 12 }
+        - name: category
+          in: query
+          schema: { type: string }
+        - name: minPrice
+          in: query
+          schema: { type: number }
+        - name: maxPrice
+          in: query
+          schema: { type: number }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [price_asc, price_desc, newest, rating] }
+      responses:
+        "200":
+          description: Paginated products
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/Product" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+    post:
+      tags: [Products]
+      summary: Create product (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateProductRequest" }
+      responses:
+        "201":
+          description: Created product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+
+  /api/products/filters:
+    get:
+      tags: [Products]
+      summary: Get filter options (categories, price range)
+      responses:
+        "200":
+          description: Filter options
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories: { type: array, items: { type: string } }
+                  minPrice: { type: number }
+                  maxPrice: { type: number }
+
+  /api/products/categories:
+    get:
+      tags: [Products]
+      summary: Get product categories list (for filters)
+      responses:
+        "200":
+          description: Categories
+
+  /api/products/search:
+    get:
+      tags: [Products]
+      summary: Search products
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 12 }
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/Product" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+
+  /api/products/autocomplete:
+    get:
+      tags: [Products]
+      summary: Search autocomplete
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10 }
+      responses:
+        "200":
+          description: Suggestions
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  suggestions: { type: array, items: { type: string } }
+
+  /api/products/related:
+    get:
+      tags: [Products]
+      summary: Get related products
+      parameters:
+        - name: slug
+          in: query
+          required: true
+          schema: { type: string }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 4 }
+      responses:
+        "200":
+          description: Related products
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/Product" } }
+
+  /api/products/recently-viewed:
+    get:
+      tags: [Products]
+      summary: Get recently viewed products
+      parameters:
+        - name: slugs
+          in: query
+          schema: { type: string, description: "Comma-separated product slugs" }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 4 }
+      responses:
+        "200":
+          description: Recently viewed products
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  products: { type: array, items: { $ref: "#/components/schemas/Product" } }
+
+  /api/products/{slug}:
+    get:
+      tags: [Products]
+      summary: Get product by slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "404":
+          description: Not found
+
+  /api/products/{id}:
+    patch:
+      tags: [Products]
+      summary: Update product (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+          description: Product ID (MongoDB ObjectId)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateProductRequest" }
+      responses:
+        "200":
+          description: Updated product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+    delete:
+      tags: [Products]
+      summary: Delete product (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+
+  /api/products/{slug}/reviews:
+    get:
+      tags: [Products]
+      summary: List reviews for product
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Reviews list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reviews: { type: array, items: { $ref: "#/components/schemas/Review" } }
+        "404":
+          description: Product not found
+    post:
+      tags: [Products]
+      summary: Add review (authenticated)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateReviewRequest" }
+      responses:
+        "201":
+          description: Review added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Review" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "404":
+          description: Product not found
+
+  /api/products/{slug}/reviews/me:
+    patch:
+      tags: [Products]
+      summary: Update own review
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateReviewRequest" }
+      responses:
+        "200":
+          description: Updated review
+        "401":
+          description: Unauthorized
+        "404":
+          description: Review not found
+    delete:
+      tags: [Products]
+      summary: Delete own review
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+        "401":
+          description: Unauthorized
+        "404":
+          description: Review not found
+
+  /api/products/{id}/stock:
+    patch:
+      tags: [Products]
+      summary: Update product stock (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stock]
+              properties:
+                stock: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: Updated product
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Product" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+
+  /api/categories:
+    get:
+      tags: [Categories]
+      summary: List categories
+      responses:
+        "200":
+          description: Categories
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
+    post:
+      tags: [Categories]
+      summary: Create category (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                description: { type: string }
+                order: { type: number, default: 0 }
+      responses:
+        "201":
+          description: Created category
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "409":
+          description: Slug already exists
+
+  /api/categories/{slug}:
+    get:
+      tags: [Categories]
+      summary: Get category by slug
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Category
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "404":
+          description: Not found
+
+  /api/categories/{id}:
+    patch:
+      tags: [Categories]
+      summary: Update category (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                slug: { type: string }
+                description: { type: string }
+                order: { type: number }
+      responses:
+        "200":
+          description: Updated category
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Category" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+    delete:
+      tags: [Categories]
+      summary: Delete category (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+
+  /api/cart:
+    get:
+      tags: [Cart]
+      summary: Get cart
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "401":
+          description: Unauthorized
+    put:
+      tags: [Cart]
+      summary: Replace cart
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCartRequest" }
+      responses:
+        "200":
+          description: Updated cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+
+  /api/cart/sync:
+    post:
+      tags: [Cart]
+      summary: Sync cart (merge with existing)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateCartRequest" }
+      responses:
+        "200":
+          description: Synced cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+
+  /api/cart/items:
+    post:
+      tags: [Cart]
+      summary: Add item to cart
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddCartItemRequest" }
+      responses:
+        "200":
+          description: Updated cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "404":
+          description: Product not found
+
+  /api/cart/items/{slug}:
+    patch:
+      tags: [Cart]
+      summary: Update item quantity
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity]
+              properties:
+                quantity: { type: integer, minimum: 1, maximum: 99 }
+      responses:
+        "200":
+          description: Updated cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "404":
+          description: Item not found
+    delete:
+      tags: [Cart]
+      summary: Remove item from cart
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: slug
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Updated cart
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+        "401":
+          description: Unauthorized
+        "404":
+          description: Item not found
+
+  /api/addresses:
+    get:
+      tags: [Addresses]
+      summary: List addresses
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Addresses
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  addresses: { type: array, items: { $ref: "#/components/schemas/Address" } }
+        "401":
+          description: Unauthorized
+    post:
+      tags: [Addresses]
+      summary: Create address
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressInput" }
+      responses:
+        "201":
+          description: Created address
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Address" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+
+  /api/addresses/{id}:
+    patch:
+      tags: [Addresses]
+      summary: Update address
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AddressInput" }
+      responses:
+        "200":
+          description: Updated address
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Address" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "404":
+          description: Not found
+    delete:
+      tags: [Addresses]
+      summary: Delete address
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Deleted
+        "401":
+          description: Unauthorized
+        "404":
+          description: Not found
+
+  /api/coupons/validate:
+    post:
+      tags: [Coupons]
+      summary: Validate coupon code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, subtotal]
+              properties:
+                code: { type: string }
+                subtotal: { type: number, minimum: 0 }
+      responses:
+        "200":
+          description: Validation result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  valid: { type: boolean }
+                  discount: { type: number }
+                  message: { type: string }
+        "400":
+          description: Validation error
+
+  /api/coupons:
+    post:
+      tags: [Coupons]
+      summary: Create coupon (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateCouponRequest" }
+      responses:
+        "201":
+          description: Created coupon
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Coupon" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+
+  /api/orders:
+    get:
+      tags: [Orders]
+      summary: List my orders
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 10 }
+      responses:
+        "200":
+          description: Orders list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders: { type: array, items: { $ref: "#/components/schemas/Order" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        "401":
+          description: Unauthorized
+    post:
+      tags: [Orders]
+      summary: Create order
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateOrderRequest" }
+      responses:
+        "201":
+          description: Created order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+
+  /api/orders/{id}:
+    get:
+      tags: [Orders]
+      summary: Get order by ID
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401":
+          description: Unauthorized
+        "404":
+          description: Not found
+
+  /api/orders/{id}/confirm:
+    patch:
+      tags: [Orders]
+      summary: Confirm payment (Razorpay)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmPaymentRequest" }
+      responses:
+        "200":
+          description: Order confirmed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "400":
+          description: Invalid signature or validation error
+        "401":
+          description: Unauthorized
+        "404":
+          description: Not found
+
+  /api/orders/{id}/status:
+    patch:
+      tags: [Orders]
+      summary: Update order status (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateOrderStatusRequest" }
+      responses:
+        "200":
+          description: Updated order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+
+  /api/orders/{id}/refund:
+    patch:
+      tags: [Orders]
+      summary: Refund order (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Order refunded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+        "404":
+          description: Not found
+
+  /api/payments/create-order:
+    post:
+      tags: [Payments]
+      summary: Create Razorpay order
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties:
+                amount: { type: number, description: "Amount in INR", minimum: 1 }
+      responses:
+        "200":
+          description: Razorpay order created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orderId: { type: string }
+                  amount: { type: number }
+                  currency: { type: string }
+        "400":
+          description: Valid amount required
+        "401":
+          description: Unauthorized
+        "500":
+          description: Failed to create order
+
+  /api/payments/verify:
+    post:
+      tags: [Payments]
+      summary: Verify Razorpay payment signature
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [orderId, paymentId, signature]
+              properties:
+                orderId: { type: string }
+                paymentId: { type: string }
+                signature: { type: string }
+      responses:
+        "200":
+          description: Verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  verified: { type: boolean }
+        "400":
+          description: Missing fields or invalid signature
+        "401":
+          description: Unauthorized
+        "500":
+          description: Verification failed
+
+  /api/admin/me:
+    get:
+      tags: [Admin]
+      summary: Check admin access
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Admin access granted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message: { type: string }
+                  user: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+
+  /api/admin/dashboard:
+    get:
+      tags: [Admin]
+      summary: Dashboard stats
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Dashboard data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  totalOrders: { type: integer }
+                  totalRevenue: { type: number }
+                  totalUsers: { type: integer }
+                  totalProducts: { type: integer }
+                  recentOrders: { type: array }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+
+  /api/admin/orders:
+    get:
+      tags: [Admin]
+      summary: List all orders
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [pending, confirmed, failed, shipped, delivered, cancelled, refunded] }
+      responses:
+        "200":
+          description: Orders list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orders: { type: array, items: { $ref: "#/components/schemas/Order" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+
+  /api/admin/orders/{id}:
+    get:
+      tags: [Admin]
+      summary: Get order by ID (admin)
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Order
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Order" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+        "404":
+          description: Not found
+
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: List users
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, default: 20 }
+      responses:
+        "200":
+          description: Users list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  users: { type: array, items: { $ref: "#/components/schemas/User" } }
+                  total: { type: integer }
+                  page: { type: integer }
+                  totalPages: { type: integer }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+
+  /api/admin/users/{id}/block:
+    patch:
+      tags: [Admin]
+      summary: Block or unblock user
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                isBlocked: { type: boolean }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+        "404":
+          description: Not found
+
+  /api/admin/coupons:
+    get:
+      tags: [Admin]
+      summary: List coupons
+      security: [{ bearerAuth: [] }]
+      responses:
+        "200":
+          description: Coupons list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  coupons: { type: array, items: { $ref: "#/components/schemas/Coupon" } }
+        "401":
+          description: Unauthorized
+        "403":
+          description: Not admin
+
+  /api/uploads/image:
+    post:
+      tags: [Uploads]
+      summary: Upload product image (admin)
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [image]
+              properties:
+                image: { type: string, format: binary }
+      responses:
+        "200":
+          description: Upload success
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: { type: string }
+        "400":
+          description: Upload failed or invalid file
+        "401":
+          description: Unauthorized
+        "403":
+          description: Admin required
+
+  /api/payments/webhook:
+    post:
+      tags: [Webhook]
+      summary: Razorpay webhook (raw body)
+      description: Called by Razorpay; body must be raw for signature verification. Not for direct API use.
+      requestBody:
+        content:
+          application/json: {}
+      responses:
+        "200":
+          description: Processed
+        "400":
+          description: Invalid signature or payload
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        name: { type: string, maxLength: 100 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthResponse:
+      type: object
+      properties:
+        user: { $ref: "#/components/schemas/User" }
+        accessToken: { type: string }
+        expiresIn: { type: string }
+    UpdateProfileRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 100 }
+        avatar: { type: string, format: uri }
+    User:
+      type: object
+      properties:
+        _id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        avatar: { type: string }
+        role: { type: string, enum: [user, admin] }
+        isBlocked: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Product:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        price: { type: number }
+        category: { type: string }
+        rating: { type: number }
+        ratingCount: { type: integer }
+        images: { type: array, items: { type: string } }
+        stock: { type: integer }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    CreateProductRequest:
+      type: object
+      required: [name, slug, price, category]
+      properties:
+        name: { type: string, maxLength: 200 }
+        slug: { type: string, maxLength: 200, pattern: "^[a-z0-9-]+$" }
+        description: { type: string, maxLength: 5000 }
+        price: { type: number, minimum: 0 }
+        category: { type: string, maxLength: 100 }
+        stock: { type: integer, minimum: 0, default: 0 }
+        images: { type: array, items: { type: string, format: uri }, maxItems: 20 }
+    UpdateProductRequest:
+      type: object
+      properties:
+        name: { type: string, maxLength: 200 }
+        slug: { type: string, maxLength: 200, pattern: "^[a-z0-9-]+$" }
+        description: { type: string, maxLength: 5000 }
+        price: { type: number, minimum: 0 }
+        category: { type: string, maxLength: 100 }
+        stock: { type: integer, minimum: 0 }
+        images: { type: array, items: { type: string, format: uri }, maxItems: 20 }
+    Review:
+      type: object
+      properties:
+        _id: { type: string }
+        userId: { type: string }
+        user: { type: object }
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string }
+        createdAt: { type: string, format: date-time }
+    CreateReviewRequest:
+      type: object
+      required: [rating]
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, maxLength: 2000 }
+    UpdateReviewRequest:
+      type: object
+      properties:
+        rating: { type: integer, minimum: 1, maximum: 5 }
+        comment: { type: string, maxLength: 2000 }
+    Category:
+      type: object
+      properties:
+        _id: { type: string }
+        name: { type: string }
+        slug: { type: string }
+        description: { type: string }
+        order: { type: number }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Cart:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CartItem" } }
+    CartItem:
+      type: object
+      properties:
+        slug: { type: string }
+        name: { type: string }
+        price: { type: number }
+        quantity: { type: integer }
+        image: { type: string }
+    UpdateCartRequest:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            required: [slug, quantity]
+            properties:
+              slug: { type: string }
+              quantity: { type: integer, minimum: 1, maximum: 99 }
+    AddCartItemRequest:
+      type: object
+      required: [slug]
+      properties:
+        slug: { type: string }
+        quantity: { type: integer, minimum: 1, maximum: 99, default: 1 }
+    Address:
+      type: object
+      properties:
+        _id: { type: string }
+        label: { type: string }
+        name: { type: string }
+        phone: { type: string }
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        pincode: { type: string }
+        userId: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    AddressInput:
+      type: object
+      required: [name, phone, line1, city, state, pincode]
+      properties:
+        label: { type: string, maxLength: 50 }
+        name: { type: string, maxLength: 100 }
+        phone: { type: string, minLength: 10, maxLength: 15 }
+        line1: { type: string, maxLength: 200 }
+        line2: { type: string, maxLength: 200 }
+        city: { type: string, maxLength: 100 }
+        state: { type: string, maxLength: 100 }
+        pincode: { type: string, pattern: "^\\d{6}$" }
+    CreateCouponRequest:
+      type: object
+      required: [code, type, value]
+      properties:
+        code: { type: string, maxLength: 50, pattern: "^[A-Za-z0-9-]+$" }
+        type: { type: string, enum: [percent, fixed] }
+        value: { type: number, minimum: 0 }
+        minOrder: { type: number, minimum: 0, default: 0 }
+        maxUses: { type: integer, minimum: 0 }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: string, format: date-time }
+    Coupon:
+      type: object
+      properties:
+        _id: { type: string }
+        code: { type: string }
+        type: { type: string, enum: [percent, fixed] }
+        value: { type: number }
+        minOrder: { type: number }
+        maxUses: { type: integer }
+        useCount: { type: integer }
+        validFrom: { type: string, format: date-time }
+        validTo: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    Order:
+      type: object
+      properties:
+        _id: { type: string }
+        userId: { type: string }
+        status: { type: string, enum: [pending, confirmed, failed, shipped, delivered, cancelled, refunded] }
+        address: { $ref: "#/components/schemas/OrderAddress" }
+        deliveryOption: { $ref: "#/components/schemas/OrderDelivery" }
+        items: { type: array, items: { $ref: "#/components/schemas/OrderItem" } }
+        subtotal: { type: number }
+        tax: { type: number }
+        deliveryFee: { type: number }
+        discount: { type: number }
+        total: { type: number }
+        couponCode: { type: string }
+        razorpayOrderId: { type: string }
+        razorpayPaymentId: { type: string }
+        estimatedDelivery: { type: string, format: date-time }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    OrderAddress:
+      type: object
+      properties:
+        name: { type: string }
+        phone: { type: string }
+        line1: { type: string }
+        line2: { type: string }
+        city: { type: string }
+        state: { type: string }
+        pincode: { type: string }
+    OrderDelivery:
+      type: object
+      properties:
+        id: { type: string }
+        label: { type: string }
+        price: { type: number }
+        days: { type: string }
+    OrderItem:
+      type: object
+      properties:
+        id: { type: string }
+        productId: { type: string }
+        slug: { type: string }
+        name: { type: string }
+        price: { type: number }
+        quantity: { type: integer }
+    CreateOrderRequest:
+      type: object
+      required: [address, deliveryOption, items, subtotal, tax, deliveryFee, total]
+      properties:
+        address: { $ref: "#/components/schemas/AddressInput" }
+        deliveryOption: { $ref: "#/components/schemas/OrderDelivery" }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            required: [id, slug, name, price, quantity]
+            properties:
+              id: { type: string }
+              slug: { type: string }
+              name: { type: string }
+              price: { type: number, minimum: 0 }
+              quantity: { type: integer, minimum: 1 }
+        subtotal: { type: number, minimum: 0 }
+        tax: { type: number, minimum: 0 }
+        deliveryFee: { type: number, minimum: 0 }
+        discount: { type: number, minimum: 0, default: 0 }
+        total: { type: number, minimum: 0 }
+        couponCode: { type: string, maxLength: 50 }
+    ConfirmPaymentRequest:
+      type: object
+      required: [razorpayOrderId, razorpayPaymentId, razorpaySignature]
+      properties:
+        razorpayOrderId: { type: string }
+        razorpayPaymentId: { type: string }
+        razorpaySignature: { type: string }
+    UpdateOrderStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status: { type: string, enum: [pending, confirmed, failed, shipped, delivered, cancelled, refunded] }
